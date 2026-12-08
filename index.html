@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Library Noise Tracking &amp; Table-Level Localization Simulation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOP HEADER COMMAND BAR -->
+    <header class="top-bar">
+      <div class="brand-group">
+        <div class="brand-pulse"></div>
+        <div>
+          <h1>Automated Multi-Zone Library Noise Tracking &amp; Table-Level Localization</h1>
+          <p class="subtitle">ESP32 Edge IoT (4× ADC1 Sensors + 5s <code>millis()</code> Filter) &bull; Wi-Fi Telemetry &bull; Tiny ML (KNN k=3)</p>
+        </div>
+      </div>
+
+      <div id="globalAlertBanner" class="global-status quiet">
+        <span class="status-dot"></span>
+        <span id="globalAlertText">ALL 4 SECTIONS QUIET &bull; THRESHOLD &gt; 65 dB FOR &gt; 5s</span>
+      </div>
+
+      <div class="header-actions">
+        <button id="btnAcUnit" class="ctrl-btn ac-btn" title="Toggle Central Library AC Unit (66 dB background hum + ESP32 adaptive floor)">❄️ AC Unit: OFF</button>
+        <button id="btnSpeed" class="ctrl-btn active" title="Cycle simulation speed: 0.25x, 0.5x, 1.0x, 2.0x">⚡ Speed: 0.5x</button>
+        <button id="btnSound" class="ctrl-btn" title="Toggle Web Audio sound effects">🔇 Sound: OFF</button>
+        <button id="btnCodeModal" class="ctrl-btn accent-btn" title="Show the ~10-line Python KNN + ESP32 logic">🧠 ML Code</button>
+        <button id="btnReset" class="ctrl-btn danger-btn" title="Silence all tables and reset">↺ Reset</button>
+      </div>
+    </header>
+
+    <!-- MAIN 2-COLUMN WORKSPACE -->
+    <main class="workspace">
+      <!-- LEFT / CENTER: INTERACTIVE ANIMATED FLOOR MAP + SCENARIO DOCK -->
+      <section class="stage-column">
+        <!-- Narrator / Presenter Banner -->
+        <div id="narratorBar" class="narrator-bar">
+          <span class="narrator-tag" id="narratorTag">LIVE DIGITAL TWIN</span>
+          <span class="narrator-text" id="narratorText">
+            Click any <strong>Table (T1–T16)</strong> on the floor map to simulate talking, or pick an <strong>Evaluator Demo Scenario</strong> below to see sound waves, 5s timer filtering, Wi-Fi packets &amp; Admin KNN lock-on!
+          </span>
+        </div>
+
+        <!-- 60fps Canvas Container -->
+        <div class="canvas-wrapper">
+          <canvas id="libraryCanvas"></canvas>
+
+          <!-- Floating Legend Overlay -->
+          <div class="map-legend">
+            <span class="legend-item"><i class="dot green"></i> Quiet / Cross-Talk Safe</span>
+            <span class="legend-item"><i class="dot amber"></i> &gt;65 dB (5s Timer)</span>
+            <span class="legend-item"><i class="dot red"></i> Confirmed Alert (Red LED)</span>
+            <span class="legend-item"><i class="dot cyan"></i> Wi-Fi Telemetry [T1..T4]</span>
+          </div>
+        </div>
+
+        <!-- EVALUATOR DEMO SCENARIOS DOCK -->
+        <div class="scenario-dock">
+          <div class="dock-header">
+            <span class="dock-title">🎯 EVALUATOR VIVA / DEMO SCENARIOS (ONE-CLICK SHOWCASE)</span>
+            <div class="volume-control">
+              <label for="talkVolSlider">Voice Level: <strong id="talkVolVal">76 dB</strong></label>
+              <input type="range" id="talkVolSlider" min="68" max="84" value="76" />
+            </div>
+          </div>
+
+          <div class="scenario-grid">
+            <button id="scenAutoTour" class="scen-btn tour-btn">
+              <span class="scen-icon">🎬</span>
+              <span class="scen-info">
+                <strong>Auto-Demo Tour</strong>
+                <small>Guided 5-stage showcase</small>
+              </span>
+            </button>
+
+            <button id="scenCrossTalk" class="scen-btn">
+              <span class="scen-icon">🗣️</span>
+              <span class="scen-info">
+                <strong>1. Cross-Talk Isolation</strong>
+                <small>Sec A → T2 talks (spills T1/T3)</small>
+              </span>
+            </button>
+
+            <button id="scenBookDrop" class="scen-btn">
+              <span class="scen-icon">💥</span>
+              <span class="scen-info">
+                <strong>2. Book Drop (&lt;5s)</strong>
+                <small>82 dB spike → Ignored!</small>
+              </span>
+            </button>
+
+            <button id="scenAmbient" class="scen-btn">
+              <span class="scen-icon">🌬️</span>
+              <span class="scen-info">
+                <strong>3. Corridor Ambient</strong>
+                <small>Sec B uniform → KNN ignores</small>
+              </span>
+            </button>
+
+            <button id="scenDualTable" class="scen-btn">
+              <span class="scen-icon">👥</span>
+              <span class="scen-info">
+                <strong>4. Dual-Table Talk</strong>
+                <small>Sec C → T9 &amp; T12 together</small>
+              </span>
+            </button>
+
+            <button id="scenSensorDrift" class="scen-btn">
+              <span class="scen-icon">⚡</span>
+              <span class="scen-info">
+                <strong>5. Sensor Drift (+4.5dB)</strong>
+                <small>Sec D → max() fooled, KNN wins</small>
+              </span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT SIDEBAR: LIVE KNN INSPECTOR & ADMIN ALERT CONSOLE -->
+      <aside class="inspector-column">
+        <!-- PANEL 1: TINY ML (KNN) vs PLAIN MAX() LIVE COMPARISON -->
+        <div class="panel knn-panel">
+          <div class="panel-header">
+            <h2>🧠 Tiny ML (KNN) vs Plain <code>max()</code></h2>
+            <div class="sec-tabs" id="secTabs">
+              <button class="sec-tab active" data-sec="A">Sec A</button>
+              <button class="sec-tab" data-sec="B">Sec B</button>
+              <button class="sec-tab" data-sec="C">Sec C</button>
+              <button class="sec-tab" data-sec="D">Sec D</button>
+            </div>
+          </div>
+
+          <!-- Live 4-Sensor Telemetry Bars -->
+          <div class="vector-box">
+            <div class="vector-meta">
+              <span>Live ESP32 Wi-Fi Payload (1 Hz):</span>
+              <code id="liveVectorCode">[46, 46, 46, 46]</code>
+            </div>
+            <div class="adaptive-strip" id="adaptiveStrip">
+              <span>Noise Floor: <strong id="floorVal">46.0 dB</strong></span>
+              <span>ESP32 Dynamic Thr: <strong id="dynThrVal">65.0 dB</strong></span>
+            </div>
+            <div class="sensor-bars" id="sensorBars">
+              <!-- Dynamically updated by app.js -->
+            </div>
+          </div>
+
+          <!-- 3-Way Algorithm Comparison Cards -->
+          <div class="compare-grid">
+            <div class="compare-row" id="cmpNaive">
+              <div class="cmp-label">
+                <span class="cmp-name">Naive (&gt; 65 dB)</span>
+                <span class="cmp-sub">Triggers all spillover tables</span>
+              </div>
+              <div class="cmp-badge" id="cmpNaiveVal">Quiet</div>
+            </div>
+
+            <div class="compare-row" id="cmpMax">
+              <div class="cmp-label">
+                <span class="cmp-name">Plain <code>max()</code></span>
+                <span class="cmp-sub">Fails on ambient / dual / drift</span>
+              </div>
+              <div class="cmp-badge" id="cmpMaxVal">Quiet</div>
+            </div>
+
+            <div class="compare-row highlight" id="cmpKnn">
+              <div class="cmp-label">
+                <span class="cmp-name">Tiny KNN (k=3)</span>
+                <span class="cmp-sub" id="cmpKnnSub">Calibrated 4-vector match</span>
+              </div>
+              <div class="cmp-badge knn-win" id="cmpKnnVal">Quiet</div>
+            </div>
+          </div>
+
+          <!-- Nearest Neighbors Transparency Readout -->
+          <div class="nn-footer">
+            <span>Nearest Training Match: <strong id="nnDist">—</strong></span>
+            <span>Confidence: <strong id="nnConf">99.5%</strong></span>
+          </div>
+        </div>
+
+        <!-- PANEL 2: ADMINISTRATOR / LIBRARIAN LIVE ALERT CONSOLE -->
+        <div class="panel log-panel">
+          <div class="panel-header">
+            <h2>🛡️ Administrator Alert Console</h2>
+            <button id="btnClearLog" class="mini-btn">Clear</button>
+          </div>
+
+          <!-- Live KPI Counters -->
+          <div class="kpi-strip">
+            <div class="kpi-box">
+              <span class="kpi-num" id="kpiAlerts">0</span>
+              <span class="kpi-lbl">Targeted Alerts</span>
+            </div>
+            <div class="kpi-box">
+              <span class="kpi-num green-txt" id="kpiIgnored">0</span>
+              <span class="kpi-lbl">False Alarms Blocked</span>
+            </div>
+            <div class="kpi-box">
+              <span class="kpi-num cyan-txt" id="kpiActive">0 / 16</span>
+              <span class="kpi-lbl">Red LEDs ON</span>
+            </div>
+          </div>
+
+          <!-- Live Feed -->
+          <div class="alert-feed" id="alertFeed">
+            <div class="feed-item info">
+              <span class="feed-time">SYSTEM</span>
+              <span class="feed-msg">4 ESP32 nodes connected via Wi-Fi. Monitoring 16 tables at 1 Hz.</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- MODAL: SHOW ~10-LINE PYTHON KNN + ESP32 LOGIC -->
+  <div id="codeModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3>⚡ Minimal Architecture — Pure ESP32 Edge + ~10 Lines of Python KNN</h3>
+          <p>Zero audio streaming, zero MFCC, zero CNNs — just 4 tiny dB numbers over Wi-Fi!</p>
+        </div>
+        <button id="btnCloseModal" class="close-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="code-col">
+          <h4>1. Laptop / Admin Server — Tiny ML (~10 Lines Python)</h4>
+          <pre><code>import pandas as pd
+from sklearn.neighbors import KNeighborsClassifier
+
+# Trained on ~25 quick [T1, T2, T3, T4] dB samples per table
+df = pd.read_csv("section_a_calibration.csv")
+X = df[["T1_dB", "T2_dB", "T3_dB", "T4_dB"]]
+y = df["source_label"]  # "T1", "T2", "T3", "T4", "DUAL", "AMBIENT"
+
+knn = KNeighborsClassifier(n_neighbors=3)
+knn.fit(X, y)
+
+# Real-time inference on incoming ESP32 Wi-Fi packet:
+reading = [[68, 76, 67, 52]]  # Cross-talk at T1 & T3!
+source = knn.predict(reading)[0]  # Output: "Table 2" (only T2 Red LED!)</code></pre>
+        </div>
+        <div class="code-col">
+          <h4>2. ESP32 Edge Logic — 5s <code>millis()</code> Transient Filter</h4>
+          <pre><code>// 4 analog sensors on ADC1: GPIO 32, 33, 34, 35
+float db[4] = { readSmoothDb(32), readSmoothDb(33),
+                readSmoothDb(34), readSmoothDb(35) };
+
+if (maxOf(db, 4) > 65.0) {
+  if (!timerRunning) { startTime = millis(); timerRunning = true; }
+  // Automatically ignores claps, coughs & book drops (< 5s)!
+  if (millis() - startTime >= 5000) {
+    sendWifiPacket(SECTION_ID, db); // Sends just 4 numbers!
+  }
+} else {
+  timerRunning = false;
+  resetAllLedsToGreen(); // Auto-resets when quiet (<= 65 dB)
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="knn.js"></script>
+  <script src="audio.js"></script>
+  <script src="simulation.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
